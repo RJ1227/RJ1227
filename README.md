@@ -14,10 +14,10 @@
 ### The term I work on
 
 $$
-L_o(\mathbf{x},\omega_o)=\int_{\Omega} f_r\,L_i\,{\color{orange}V(\mathbf{x},\omega_i)}\,(\omega_i\cdot\mathbf{n})\,d\omega_i
+L_o(\mathbf{x},\omega_o)=\int_{\Omega^+} f_r(\mathbf{x},\omega_i,\omega_o)\,L_i(\omega_i)\,{\color{orange}V(\mathbf{x},\omega_i)}\,(\omega_i\cdot\mathbf{n})\,d\omega_i
 $$
 
-Neural renderers handle most of this equation well. The visibility term $V$, whether light actually reaches a point, is where shadows come from, and it is the part they most often get wrong. I work on getting it right for digital humans, so performance capture and virtual production look real and stay efficient.
+Direct lighting at a surface point. Neural renderers handle most of this equation well. The visibility term $V$, whether light actually reaches a point, is where shadows come from, and it is the part they most often get wrong. I work on getting it right for digital humans, so performance capture and virtual production look real and stay efficient.
 
 ### About
 
