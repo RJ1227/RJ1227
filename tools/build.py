@@ -46,9 +46,8 @@ albedo = np.clip((g_l - g_l[g_m > .5].min()) / (np.ptp(g_l[g_m > .5]) + 1e-6), 0
 chars = [[HEX[min(15, int(albedo[r, c] * 16))] for c in range(COLS)] for r in range(ROWS)]
 face_c = ((cx / W) * COLS, (cy / H) * ROWS)
 
-def shade(lx, ly):
-    """light at grid position (lx, ly), elevated in front of the face"""
-    lz = 34.0
+def shade(lx, ly, lz=34.0, soft=0.0):
+    """light at grid position (lx, ly), height lz; soft>0 fades shadows (bigger light)"""
     d = np.dstack([lx - np.arange(COLS)[None, :] + 0 * g_h, (ly - np.arange(ROWS)[:, None]) * (CH / CW) + 0 * g_h, lz - g_h])
     d /= np.linalg.norm(d, axis=2, keepdims=True)
     diff = np.clip(((n * d).sum(2) + 0.3) / 1.3, 0, 1)  # wrapped diffuse
@@ -59,6 +58,7 @@ def shade(lx, ly):
         py = np.clip(np.arange(ROWS)[:, None] + d[..., 1] * t * (CW / CH), 0, ROWS - 1).astype(int)
         hit = g_h[py, px] > g_h + d[..., 2] * t + 0.4
         sh = np.where(hit, sh * 0.5, sh)
+    sh = sh + (1 - sh) * soft
     v = 0.07 + 0.93 * albedo * (0.08 + 0.92 * diff * sh) ** 0.9
     return np.where(g_m > .5, v, 0)
 
@@ -83,24 +83,38 @@ if __name__ == "__main__":
     for r in range(ROWS):
         row = "".join(HEX[rng.integers(16)] if g_m[r, c] <= .5 else " " for c in range(COLS))
         out.append(f'<text x="0" y="{(r + 1) * CH - 2:.0f}" fill="#161b22" textLength="{PW:.0f}">{row}</text>')
-    vals = ";".join(["1"] + ["0"] * (FRAMES - 1))
+    # timeline: full flood light (held), narrow into the orbit, orbit, widen back
+    fcx, fcy = face_c[0], face_c[1] - 4
+    orbit = []
     for f in range(FRAMES):
         a = 2 * np.pi * f / FRAMES
-        lx = face_c[0] + np.cos(a + np.pi) * 38
-        ly = face_c[1] - 16 + np.sin(a + np.pi) * 12
-        v = shade(lx, ly)
+        orbit.append((fcx + np.cos(a + np.pi) * 40, fcy - 12 + np.sin(a + np.pi) * 12, 34.0, 0.0, STEP))
+    sx0, sy0 = orbit[0][:2]
+    mid = lambda t: (fcx + (sx0 - fcx) * t, fcy + (sy0 - fcy) * t, 140 - 106 * t, 0.85 - 0.85 * t, STEP)
+    frames = [(fcx, fcy, 140.0, 0.85, 1.8), mid(0.35), mid(0.7)] + orbit + [mid(0.7), mid(0.35)]
+    T = sum(f[4] for f in frames)
+    t0 = 0.0
+    for k, (lx, ly, lz, soft, dur) in enumerate(frames):
+        v = shade(lx, ly, lz, soft)
         q = np.clip((v * (LEVELS - 1) + 0.5).astype(int), 0, LEVELS - 1)
-        on = ";".join("1" if i == f else "0" for i in range(FRAMES))
-        out.append(f'<g opacity="{1 if f == 0 else 0}"><animate attributeName="opacity" values="{on}" '
-                   f'dur="{FRAMES * STEP:.2f}s" calcMode="discrete" repeatCount="indefinite"/>')
+        s0, s1 = t0 / T, (t0 + dur) / T
+        t0 += dur
+        if k == 0:
+            anim = f'values="1;0" keyTimes="0;{s1:.4f}"'
+        elif k == len(frames) - 1:
+            anim = f'values="0;1" keyTimes="0;{s0:.4f}"'
+        else:
+            anim = f'values="0;1;0" keyTimes="0;{s0:.4f};{s1:.4f}"'
+        out.append(f'<g opacity="{1 if k == 0 else 0}"><animate attributeName="opacity" {anim} '
+                   f'dur="{T:.2f}s" calcMode="discrete" repeatCount="indefinite"/>')
         for lev in range(1, LEVELS):
             for r in range(ROWS):
                 row = "".join(chars[r][c] if q[r, c] == lev else " " for c in range(COLS))
                 if row.strip():
                     out.append(f'<text x="0" y="{(r + 1) * CH - 2:.0f}" fill="{grays[lev]}" textLength="{PW:.0f}">{row}</text>')
-        sx, sy = lx * CW, ly * CH
-        out.append(f'<circle cx="{sx:.0f}" cy="{sy:.0f}" r="14" fill="#ffd27a" opacity="0.18"/>'
-                   f'<circle cx="{sx:.0f}" cy="{sy:.0f}" r="4" fill="#ffe7b3"/></g>')
+        px, py, rad = lx * CW, ly * CH, 14 + (lz - 34) * 0.6
+        out.append(f'<circle cx="{px:.0f}" cy="{py:.0f}" r="{rad:.0f}" fill="#ffd27a" opacity="{0.18 if lz < 60 else 0.08}"/>'
+                   f'<circle cx="{px:.0f}" cy="{py:.0f}" r="4" fill="#ffe7b3"/></g>')
     out.append('</g>')
     out.append(f'<text x="{PW / 2:.0f}" y="{PH + PAD_T + 26:.0f}" text-anchor="middle" fill="#6e7681" '
                f'style="font-size:12px">ALBEDO IN HEX · NORMALS ESTIMATED · LIGHT MOVES, SHADOWS FOLLOW</text>')
